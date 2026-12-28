@@ -24,6 +24,10 @@
   let loudMs = 0, quietMs = 0, silentMs = 0, lastVoiceEvt = 0, lastSilentEvt = 0, lastDarkEvt = 0;
   let lastBrightness = 128;
 
+  // Grace periods, so a moment at the screen edge (browser bar) is not a violation
+  const LEAVE_GRACE_MS = 3000;   // away from the page shorter than this is not counted
+  const CONFIRM_MS = 5000;       // page still visible but unfocused: time to click "Continue"
+  const FS_GRACE_MS = 5000;      // time to return to full screen before it counts
   const VOICE_LEVEL = 0.05;
   const HEARD_LEVEL = 0.01;
 
@@ -254,7 +258,7 @@
   async function violation(type, detail) {
     if (!running) return;
     const now = Date.now();
-    const dup = now - lastViolationAt < 2500;
+    const dup = now - lastViolationAt < 4000;
     if (dup) { sendEvent(type, detail + ' (same moment as the previous violation, not counted again)', false, false); return; }
     lastViolationAt = now;
     violations++;
@@ -270,17 +274,67 @@
     ], true);
   }
 
+  // One "away" episode at a time. It only counts as a violation if it lasts past the grace period.
+  let away = null;   // { type, detail, start, timer, counted }
   function leave(type, detail) {
-    if (!running || leaveActive) return;
+    if (!running) return;
+    if (away) {
+      // a tab switch is more serious than a lost focus: keep the stronger reason
+      if (type === 'TAB_HIDDEN' && away.type === 'WINDOW_BLUR' && !away.counted) { away.type = type; away.detail = detail; }
+      return;
+    }
+    away = { type, detail, start: Date.now(), timer: null, counted: false };
     leaveActive = true;
-    leaveStartedAt = Date.now();
-    violation(type, detail);
+    leaveStartedAt = away.start;
+    away.timer = setTimeout(graceEnded, LEAVE_GRACE_MS);
+  }
+  function graceEnded() {
+    if (!away || !running) return;
+    if (away.type === 'WINDOW_BLUR' && !document.hidden && isFs()) {
+      // The quiz is still on screen (often the browser's own bar took focus): ask for a click first
+      overlay('still', 'Are you still there?', 'Click Continue to keep going.\nIf you do not click within ' + Math.round(CONFIRM_MS / 1000) + ' seconds, this counts as a violation.', [
+        { label: 'Continue', cls: 'primary', onClick: () => { back(); } }
+      ], true);
+      away.timer = setTimeout(countAway, CONFIRM_MS);
+    } else {
+      countAway();
+    }
+  }
+  function countAway() {
+    if (!away || away.counted || !running) return;
+    away.counted = true;
+    if (overlayKind === 'still') hideOverlay();
+    violation(away.type, away.detail + ' (more than ' + Math.round(LEAVE_GRACE_MS / 1000) + ' seconds)');
   }
   function back() {
-    if (!leaveActive) return;
+    if (!away) return;
+    clearTimeout(away.timer);
+    const a = away;
+    away = null;
     leaveActive = false;
-    const secs = Math.round((Date.now() - leaveStartedAt) / 1000);
-    if (running) sendEvent('RETURN', 'Returned to the quiz page after about ' + secs + ' seconds away', false, true);
+    const secs = ((Date.now() - a.start) / 1000).toFixed(1);
+    if (overlayKind === 'still') hideOverlay();
+    if (!running) return;
+    if (a.counted) sendEvent('RETURN', 'Returned to the quiz page after about ' + secs + ' seconds away', false, true);
+    else minor('BRIEF_LEAVE', a.detail + ' for ' + secs + ' seconds (short, not counted)', false);
+    ensureState();
+  }
+
+  // Leaving full screen: the questions are hidden at once, but it only counts if not fixed in time
+  let fsTimer = null, fsLeftAt = 0;
+  function fullscreenLeft() {
+    if (fsTimer) return;
+    fsLeftAt = Date.now();
+    fsTimer = setTimeout(() => {
+      fsTimer = null;
+      if (running && !isFs()) { violation('FULLSCREEN_EXIT', 'Left full screen (more than ' + Math.round(FS_GRACE_MS / 1000) + ' seconds)'); ensureState(); }
+    }, FS_GRACE_MS);
+  }
+  function fullscreenBack() {
+    if (!fsTimer) return;
+    clearTimeout(fsTimer);
+    fsTimer = null;
+    minor('BRIEF_FS_EXIT', 'Left full screen for ' + ((Date.now() - fsLeftAt) / 1000).toFixed(1) + ' seconds (short, not counted)', false);
   }
 
   function handleServerStatus(r) {
@@ -300,8 +354,9 @@
   window.addEventListener('focus', back);
   ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, () => {
     if (!running) return;
-    if (!isFs()) { violation('FULLSCREEN_EXIT', 'Left full screen'); ensureState(); }
-    else ensureState();
+    if (!isFs()) fullscreenLeft();
+    else fullscreenBack();
+    ensureState();
   }));
 
   ['copy', 'cut', 'paste', 'contextmenu', 'dragstart', 'selectstart'].forEach((ev) => document.addEventListener(ev, (e) => {
