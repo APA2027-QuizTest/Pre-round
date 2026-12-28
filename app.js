@@ -464,6 +464,7 @@
     if ($('btnStart').disabled) return;
     $('btnStart').disabled = true;
     enterFs(); // must enter full screen right inside the click
+    overlay('loading', 'Preparing your quiz…', 'This can take a few seconds. Please wait and do not refresh the page.', [], false);
     const flags = [];
     if (navigator.webdriver) flags.push('Browser is controlled by an automation tool (webdriver)');
     const device = navigator.userAgent.slice(0, 200) + ' | ' + screen.width + 'x' + screen.height;
@@ -474,6 +475,7 @@
       r = { ok: false, error: 'Network error. Please try again.' };
     }
     if (!r.ok) {
+      hideOverlay();
       exitFs();
       $('checkErr').textContent = r.error || 'Could not start';
       $('btnStart').disabled = false;
@@ -488,6 +490,7 @@
   function ansKey() { return 'quiz_ans_' + pid + '_' + P.startedAt; }
 
   function beginQuiz(r) {
+    if (overlayKind === 'loading') hideOverlay();
     P = r;
     offset = r.serverNow - Date.now();
     deadline = r.startedAt + r.durationMs;
@@ -503,6 +506,7 @@
     show('sQuiz');
     running = true;
     renderQ();
+    window.scrollTo(0, 0);
     tick();
     tickTimer = setInterval(tick, 250);
     hbTimer = setInterval(heartbeat, r.snapshotMs);
@@ -564,8 +568,8 @@
     renderQ();
   }
 
-  $('btnPrev').addEventListener('click', () => { if (idx > 0 && P.allowBack) { idx--; renderQ(); } });
-  $('btnNext').addEventListener('click', () => { if (idx < P.questions.length - 1) { idx++; renderQ(); } });
+  $('btnPrev').addEventListener('click', () => { if (idx > 0 && P.allowBack) { idx--; renderQ(); window.scrollTo(0, 0); } });
+  $('btnNext').addEventListener('click', () => { if (idx < P.questions.length - 1) { idx++; renderQ(); window.scrollTo(0, 0); } });
 
   function tick() {
     const left = deadline - (Date.now() + offset);

@@ -76,7 +76,7 @@
   .palette button.cur { outline: 2px solid var(--brand); outline-offset: 1px; }
   .legend { font-size: 13px; color: var(--muted); margin-top: 10px; }
 
-  #camBox { position: fixed; right: 16px; bottom: 16px; width: 170px; z-index: 6; border-radius: 12px; overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,.18); background: #000; }
+  #camBox { width: 100%; max-width: 200px; margin: 0 auto 14px; border-radius: 12px; overflow: hidden; background: #000; }
   #camBox video { width: 100%; display: block; aspect-ratio: 4/3; object-fit: cover; transform: scaleX(-1); }
   #camBox .lvl { height: 5px; background: #333; } #camBox .lvl div { height: 100%; width: 0; background: #39d07f; }
 
@@ -179,6 +179,7 @@
     </div>
     <div class="side">
       <div class="card">
+        <div id="camBox"><video id="camVideo" autoplay playsinline muted></video><div class="lvl"><div id="camLvl"></div></div></div>
         <b>Questions</b>
         <div class="palette" id="palette"></div>
         <div class="legend" id="progress"></div>
@@ -186,7 +187,6 @@
       </div>
     </div>
   </div>
-  <div id="camBox"><video id="camVideo" autoplay playsinline muted></video><div class="lvl"><div id="camLvl"></div></div></div>
 </section>
 
 <!-- 4. Done -->
